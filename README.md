@@ -4,7 +4,7 @@
   <img src="assets/hero.svg" alt="Yusuf Mohamed — Software Engineer · AI & Automation" width="880" />
 </a>
 
-<a href="https://www.linkedin.com/in/yusuf-mohamed-web-developer">
+<a href="https://www.linkedin.com/in/yusuf-mohamed0">
   <img src="assets/about.svg" alt="about — git log --graph" width="880" />
 </a>
 
