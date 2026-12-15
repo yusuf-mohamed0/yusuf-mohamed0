@@ -11,7 +11,7 @@ import json
 import os
 import subprocess
 import urllib.request
-from datetime import date
+from datetime import date, timedelta
 from html import escape
 from pathlib import Path
 
@@ -35,6 +35,9 @@ MUTED = "#b39393"
 DIM = "#806666"
 
 FONT = "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace"
+
+TITLE = "Software Engineer · AI & Automation"
+TAGLINE = "I build AI platforms, automation systems & fast web apps."
 
 # Repo that is a third-party framework copy; keep language stats to original work.
 EXCLUDE_FROM_LANGS = {"ECC"}
@@ -182,6 +185,41 @@ query($login: String!) {
 """
 
 
+ALL_TIME_QUERY = """
+query($login: String!, $from: DateTime!, $to: DateTime!) {
+  user(login: $login) {
+    contributionsCollection(from: $from, to: $to) {
+      contributionCalendar { totalContributions }
+    }
+  }
+}
+"""
+
+
+def fetch_all_time(token: str, created_at: str) -> int:
+    start = date.fromisoformat(created_at[:10])
+    end = date.today() + timedelta(days=1)
+    total, cur = 0, start
+    while cur < end:
+        try:
+            nxt = cur.replace(year=cur.year + 1)
+        except ValueError:
+            nxt = cur.replace(year=cur.year + 1, day=28)
+        nxt = min(nxt, end)
+        data = graphql(
+            ALL_TIME_QUERY,
+            {
+                "login": OWNER,
+                "from": f"{cur.isoformat()}T00:00:00Z",
+                "to": f"{nxt.isoformat()}T00:00:00Z",
+            },
+            token,
+        )
+        total += data["user"]["contributionsCollection"]["contributionCalendar"]["totalContributions"]
+        cur = nxt
+    return total
+
+
 def fetch_data(token: str) -> dict:
     data = graphql(QUERY, {"login": OWNER}, token)["user"]
     repos = [r for r in data["repositories"]["nodes"] if not r["isFork"]]
@@ -213,6 +251,8 @@ def fetch_data(token: str) -> dict:
         "prs": data["contributionsCollection"]["totalPullRequestContributions"],
         "issues": data["contributionsCollection"]["totalIssueContributions"],
         "commits": data["contributionsCollection"]["totalCommitContributions"],
+        "all_time": fetch_all_time(token, data["createdAt"]),
+        "created_at": data["createdAt"][:10],
         "stars": sum(r["stargazerCount"] for r in repos),
         "repo_count": data["repositories"]["totalCount"],
     }
@@ -321,8 +361,8 @@ def build_hero(data: dict, avatar_bytes: bytes) -> str:
                 col = "#ff4d42" if r <= 1 else ("#e62624" if r <= 5 else "#c41a1c")
                 parts.append(rect(nx + li * 90 + c * step, ny + r * step, cell, cell, col, rx=2))
 
-    parts.append(text(nx, 196, "Web developer & SEO specialist", 16, TEXT, "bold"))
-    parts.append(text(nx, 218, "Building fast, high-performing websites.", 14, MUTED))
+    parts.append(text(nx, 196, TITLE, 16, TEXT, "bold"))
+    parts.append(text(nx, 218, TAGLINE, 14, MUTED))
     parts.append(rect(nx, 240, 8, 8, RED, rx=1))
     parts.append(text(nx + 16, 249, "Cairo, Egypt  ·  Traffic Digital Solutions", 13, MUTED))
     return card(W, H, "".join(parts), f"{data['user']['name']} — web developer profile")
@@ -332,12 +372,12 @@ def build_hero(data: dict, avatar_bytes: bytes) -> str:
 # About: git log --graph
 # --------------------------------------------------------------------------
 ABOUT_LOG = [
-    ("8d1c4a2", True, "shipping the RazWays English-first client preview", "Oct 2026"),
+    ("c3a9e21", True, "shipping tds-geo, an AI search & content platform", "Dec 2026"),
     ("4e9b7c3", False, "built MyFinance, a local-first EGP budget dashboard", "Oct 2026"),
+    ("8d1c4a2", False, "shipping the RazWays English-first client preview", "Oct 2026"),
     ("a2f6d10", False, "shipped a bilingual cinematic site for a flight brand", "Oct 2026"),
-    ("7c3e8b5", False, "started publishing preview builds on GitHub Pages", "Sep 2026"),
     ("1d5a9e4", False, "automated monthly Meta Ads client PDF reports", "Aug 2026"),
-    ("6f2b9e0", False, "init: web developer & SEO specialist, Cairo", "2022"),
+    ("6f2b9e0", False, "init: software engineer, Cairo", "2022"),
 ]
 
 
@@ -367,14 +407,14 @@ def build_about() -> str:
 STACK = [
     ("TS", "TypeScript"),
     ("JS", "JavaScript"),
+    ("Re", "React"),
+    ("Nd", "Node.js"),
     ("Py", "Python"),
-    ("<>", "HTML5"),
-    ("#", "CSS3"),
-    (">_", "Shell"),
+    ("PG", "Postgres"),
+    ("AI", "OpenAI"),
     ("Dk", "Docker"),
-    ("J2", "Jinja"),
     ("Git", "Git"),
-    ("Oct", "GitHub"),
+    (">_", "Linux"),
 ]
 
 
@@ -465,37 +505,15 @@ def build_stats(data: dict) -> str:
 # Contribution calendar
 # --------------------------------------------------------------------------
 def build_calendar(data: dict) -> str:
-    W, H = 880, 225
+    W, H = 880, 372
     parts = [section_head(30, 46, "streak", "contributions · last 365 days")]
-    weeks = data["weeks"]
-    cell, gap = 11, 3
-    x0, y0 = 68, 84
     months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    last_month = None
-    for wi, days in enumerate(weeks):
-        if not days:
-            continue
-        first = days[0]
-        m = int(first["date"][5:7]) - 1
-        if m != last_month and (wi == 0 or int(first["date"][8:10]) <= 7 or last_month is None):
-            parts.append(text(x0 + wi * (cell + gap), y0 - 12, months[m], 11, MUTED))
-            last_month = m
-        for di, day in enumerate(days):
-            n = day["contributionCount"]
-            if n <= 0:
-                col = GRID
-            elif n <= 2:
-                col = "#7a1214"
-            elif n <= 5:
-                col = "#d92626"
-            else:
-                col = "#ff4a3f"
-            parts.append(rect(x0 + wi * (cell + gap), y0 + di * (cell + gap), cell, cell, col, rx=2))
-    for di, label in ((1, "Mon"), (3, "Wed"), (5, "Fri")):
-        parts.append(text(30, y0 + di * (cell + gap) + 10, label, 10, DIM))
-
     days = data["days"]
     active = [d for d in days if d["contributionCount"] > 0]
+    total = data["contributions"]
+    all_time = data.get("all_time", total)
+    since_year = data.get("created_at", "2022")[:4]
+
     best_streak = cur = 0
     for d in days:
         if d["contributionCount"] > 0:
@@ -506,55 +524,103 @@ def build_calendar(data: dict) -> str:
     counts: dict[str, int] = {}
     for d in active:
         counts[d["date"][:7]] = counts.get(d["date"][:7], 0) + d["contributionCount"]
-    best_month = ""
+    top_month = ""
     if counts:
         ym = max(counts, key=counts.get)
-        best_month = f" · top month {months[int(ym[5:7]) - 1]} {ym[:4]}"
-    fy = y0 + 7 * (cell + gap) + 22
-    parts.append(text(32, fy, f"{data['contributions']:,} contributions", 14, TEXT, "bold"))
-    parts.append(text(210, fy, f"·  {len(active)} active days  ·  longest streak {best_streak}{best_month}", 13, MUTED))
+        top_month = f"{months[int(ym[5:7]) - 1]} {ym[:4]} ({counts[ym]})"
+
+    # Left: big real total and key facts
+    parts.append(text(34, 150, f"{total}", 66, RED, "bold"))
+    parts.append(text(36, 178, "contributions", 14, TEXT, "bold"))
+    parts.append(text(36, 202, f"across {len(active)} active days", 12, MUTED))
+    parts.append(text(36, 224, f"longest streak {best_streak} days", 12, MUTED))
+    if top_month:
+        parts.append(text(36, 246, f"top month {top_month}", 12, MUTED))
+    parts.append(f'<line x1="392" y1="88" x2="392" y2="258" stroke="{LINE}" stroke-width="1"/>')
+
+    # Right: one bright square per contribution (all time)
+    parts.append(text(430, 98, "1 square = 1 contribution", 12, MUTED))
+    cols, rows, cell, gap = 20, 4, 13, 3
+    gx, gy = 430, 112
+    shown = min(all_time, cols * rows)
+    for i in range(cols * rows):
+        c, r = i % cols, i // cols
+        if i < shown:
+            col = "#ff3b30" if r % 2 == 0 else "#e02422"
+        else:
+            col = GRID
+        parts.append(rect(gx + c * (cell + gap), gy + r * (cell + gap), cell, cell, col, rx=2))
+    parts.append(text(430, gy + rows * (cell + gap) + 14, f"{all_time:,} all-time contributions · since {since_year}", 12, MUTED))
+
+    # Bottom: real 53-week calendar
+    weeks = data["weeks"]
+    cell2, gap2 = 9, 3
+    step2 = cell2 + gap2
+    x0, y0 = 122, 272
+    last_month = None
+    for wi, wk in enumerate(weeks):
+        if not wk:
+            continue
+        first = wk[0]
+        m = int(first["date"][5:7]) - 1
+        if m != last_month and (wi == 0 or int(first["date"][8:10]) <= 7):
+            parts.append(text(x0 + wi * step2, y0 - 10, months[m], 10, MUTED))
+            last_month = m
+        for di, day in enumerate(wk):
+            n = day["contributionCount"]
+            if n <= 0:
+                col = GRID
+            elif n <= 2:
+                col = "#7a1214"
+            elif n <= 5:
+                col = "#d92626"
+            else:
+                col = "#ff4a3f"
+            parts.append(rect(x0 + wi * step2, y0 + di * step2, cell2, cell2, col, rx=2))
+    for di, label in ((1, "Mon"), (3, "Wed"), (5, "Fri")):
+        parts.append(text(112, y0 + di * step2 + 9, label, 10, DIM, anchor="end"))
+    # Legend at right
+    lx, ly = 774, 272
+    for i, col in enumerate([GRID, "#7a1214", "#d92626", "#ff4a3f"]):
+        parts.append(rect(lx + i * 15, ly, 11, 11, col, rx=2))
+    parts.append(text(lx, ly + 28, "less", 10, DIM))
+    parts.append(text(lx + 56, ly + 28, "more", 10, DIM, anchor="end"))
     return card(W, H, "".join(parts), "Contribution calendar")
 
 
 # --------------------------------------------------------------------------
-# Pinned projects
+# Pinned projects: one linked card per repo
 # --------------------------------------------------------------------------
-def build_projects(data: dict) -> str:
-    cards = [name for name in PINNED if name in data["repo_map"]]
-    rows = (len(cards) + 1) // 2
-    W = 880
-    cw, ch, gap = 408, 132, 16
-    top = 78
-    H = top + rows * ch + (rows - 1) * gap + 26
-    parts = [section_head(30, 46, "projects", "gh repo list --pinned")]
-    for i, name in enumerate(cards):
-        repo = data["repo_map"][name]
-        info = PROJECT_INFO.get(name, {})
-        col, row = i % 2, i // 2
-        x = 24 + col * (cw + gap)
-        y = top + row * (ch + gap)
-        parts.append(rect(x, y, cw, ch, "#150c0c", rx=12, stroke=LINE))
-        parts.append(rect(x + 18, y + 20, 22, 22, "#241011", rx=5, stroke="#3a1618"))
-        parts.append(text(x + 29, y + 35, name[0].upper(), 12, RED, "bold", "middle"))
-        parts.append(text(x + 50, y + 36, name, 14, TEXT, "bold"))
-        pill_x = x + cw - 66
-        parts.append(rect(pill_x, y + 22, 48, 18, "#1a0e0e", rx=9, stroke="#33161a"))
-        parts.append(text(pill_x + 24, y + 35, "Public", 10, MUTED, anchor="middle"))
-        desc = info.get("desc") or repo.get("description") or "No description."
-        lines = wrap_words(desc, 52)
-        if len(lines) > 2:
-            lines = lines[:2]
-            lines[1] = lines[1].rstrip("., ") + "…"
-        for li, line in enumerate(lines):
-            parts.append(text(x + 18, y + 66 + li * 17, line, 12, MUTED))
-        tx = x + 18
-        for tag in info.get("tags", []):
-            tw = len(tag) * 7 + 14
-            parts.append(rect(tx, y + ch - 36, tw, 20, "#1c0e0f", rx=5, stroke="#34161a"))
-            parts.append(text(tx + tw / 2, y + ch - 22, tag, 10, "#e7b3b0", anchor="middle"))
-            tx += tw + 7
-        parts.append(text(x + cw - 18, y + ch - 22, f"★ {repo['stargazerCount']}", 11, RED, "bold", anchor="end"))
-    return card(W, H, "".join(parts), "Pinned projects")
+def build_projects_head() -> str:
+    W, H = 880, 74
+    return card(W, H, section_head(30, 46, "projects", "gh repo list --pinned  ·  click a card to open the repo"), "Pinned projects")
+
+
+def build_project_card(name: str, repo: dict) -> str:
+    info = PROJECT_INFO.get(name, {})
+    cw, ch = 408, 132
+    parts = [rect(0.5, 0.5, cw - 1, ch - 1, "#120909", rx=12, stroke=LINE)]
+    parts.append(rect(18, 20, 22, 22, "#241011", rx=5, stroke="#3a1618"))
+    parts.append(text(29, 35, name[0].upper(), 12, RED, "bold", "middle"))
+    parts.append(text(50, 36, name, 14, TEXT, "bold"))
+    pill_x = cw - 66
+    parts.append(rect(pill_x, 22, 48, 18, "#1a0e0e", rx=9, stroke="#33161a"))
+    parts.append(text(pill_x + 24, 35, "Public", 10, MUTED, anchor="middle"))
+    desc = info.get("desc") or repo.get("description") or "No description."
+    lines = wrap_words(desc, 52)
+    if len(lines) > 2:
+        lines = lines[:2]
+        lines[1] = lines[1].rstrip("., ") + "…"
+    for li, line in enumerate(lines):
+        parts.append(text(18, 66 + li * 17, line, 12, MUTED))
+    tx = 18
+    for tag in info.get("tags", []):
+        tw = len(tag) * 7 + 14
+        parts.append(rect(tx, ch - 36, tw, 20, "#1c0e0f", rx=5, stroke="#34161a"))
+        parts.append(text(tx + tw / 2, ch - 22, tag, 10, "#e7b3b0", anchor="middle"))
+        tx += tw + 7
+    parts.append(text(cw - 18, ch - 22, f"★ {repo['stargazerCount']}  ↗", 11, RED, "bold", anchor="end"))
+    return card(cw, ch, "".join(parts), f"{name} — open repository")
 
 
 # --------------------------------------------------------------------------
@@ -571,11 +637,21 @@ def main() -> None:
         "stack.svg": build_stack(),
         "stats.svg": build_stats(data),
         "calendar.svg": build_calendar(data),
-        "projects.svg": build_projects(data),
+        "projects.svg": build_projects_head(),
     }
     for name, svg in outputs.items():
         (ASSETS / name).write_text(svg, encoding="utf-8")
         print(f"wrote assets/{name} ({len(svg):,} bytes)")
+
+    proj_dir = ASSETS / "projects"
+    proj_dir.mkdir(exist_ok=True)
+    for name in PINNED:
+        repo = data["repo_map"].get(name)
+        if not repo:
+            continue
+        svg = build_project_card(name, repo)
+        (proj_dir / f"{name}.svg").write_text(svg, encoding="utf-8")
+        print(f"wrote assets/projects/{name}.svg ({len(svg):,} bytes)")
     print(
         f"data: {data['contributions']} contributions, {data['prs']} PRs, "
         f"{data['stars']} stars, {data['repo_count']} repos, "
